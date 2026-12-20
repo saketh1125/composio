@@ -103,6 +103,35 @@ const searchingOver = (respond: () => Response) =>
 
 describe('CLI: composio search over the API client', () => {
   layer(testLayer)('[Given] a search response', it => {
+    it.effect('[Then] a missing definition below the human limit cannot hide the first tool', () =>
+      Effect.gen(function* () {
+        const stub = searchingOver(() =>
+          Response.json({
+            ...searchResponse,
+            results: [
+              {
+                ...searchResponse.results[0],
+                primary_tool_slugs: ['GMAIL_SEND_EMAIL', 'GMAIL_UNAVAILABLE'],
+                related_tool_slugs: [],
+              },
+            ],
+            tool_schemas: {
+              ...searchResponse.tool_schemas,
+              GMAIL_UNAVAILABLE: { toolkit: 'gmail', tool_slug: 'GMAIL_UNAVAILABLE' },
+            },
+          })
+        );
+        const human = redirectedTerminalUI({ decoratedStderr: true });
+
+        yield* cli(['search', 'send an email', '--human', '--limit', '1']).pipe(
+          Effect.provide([stub.layer, human.layer])
+        );
+
+        expect(human.stderr()).toContain('GMAIL_SEND_EMAIL');
+        expect(human.stderr()).not.toContain('GMAIL_UNAVAILABLE');
+      })
+    );
+
     it.effect('[Then] the JSON payload lists the tools, their schemas and the next steps', () =>
       Effect.gen(function* () {
         const stub = searchingOver(() => Response.json(searchResponse));

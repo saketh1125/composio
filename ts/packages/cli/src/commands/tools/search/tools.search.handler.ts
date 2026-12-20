@@ -43,6 +43,7 @@ const invalidSearchInput = commandInputError('search');
 
 const buildSearchJsonPayload = (params: {
   searchResponse: ToolSearchResponse;
+  visibleSlugs?: ReadonlySet<string>;
   cacheScope: { orgId?: string; consumerUserId?: string };
   projectScope: { orgId: string; projectId: string };
   nextSteps: Array<{ action: string; command: string }>;
@@ -52,8 +53,14 @@ const buildSearchJsonPayload = (params: {
     const primaryToolSlugs = Array.from(
       new Set(params.searchResponse.results.flatMap(result => result.primary_tool_slugs))
     );
+    // Human output still warms the schema cache for the tools it shows.
+    // A lookup for a hidden tool must not prevent the table from rendering.
+    const visibleSlugs = params.visibleSlugs;
+    const slugsToCache = visibleSlugs
+      ? primaryToolSlugs.filter(slug => visibleSlugs.has(slug))
+      : primaryToolSlugs;
     const primaryToolSchemaPaths = Object.fromEntries(
-      yield* Effect.forEach(primaryToolSlugs, slug =>
+      yield* Effect.forEach(slugsToCache, slug =>
         Effect.gen(function* () {
           const searchSchema = params.searchResponse.tool_schemas[slug];
           const definition =
@@ -289,6 +296,9 @@ export const runToolsSearch = (params: ToolsSearchParams) =>
     });
     const outputForJq = yield* buildSearchJsonPayload({
       searchResponse,
+      visibleSlugs: emitHuman
+        ? new Set(resultsWithTools.flatMap(({ tools }) => tools.map(tool => tool.slug)))
+        : undefined,
       cacheScope: {
         orgId: searchResult.historyScope?.orgId,
         consumerUserId: searchResult.historyScope?.consumerUserId,

@@ -9,6 +9,7 @@ import type { TestLiveInput } from 'test/__utils__/services/test-layer';
 import type { Tools } from 'src/models/tools';
 import { CommandInputError } from 'src/commands/errors';
 import { MissingActingUserError } from 'src/commands/surface';
+import { getCachedToolInputDefinition } from 'src/services/tool-input-validation';
 
 const testTools: Tools = [
   {
@@ -70,6 +71,23 @@ describe('CLI: composio search', () => {
   });
 
   layer(TestLive(testLiveOptions))('[Given] query "send" [Then] returns JSON by default', it => {
+    it.effect('keeps all primary tools and schema paths in JSON with --limit 1', () =>
+      Effect.gen(function* () {
+        yield* cli(['search', 'send', '--limit', '1']);
+        const lines = yield* MockConsole.getLines({ stripAnsi: true });
+        const parsed = JSON.parse(String(lines.at(-1)));
+
+        expect(parsed.results[0].primary_tool_slugs).toEqual([
+          'GMAIL_SEND_EMAIL',
+          'SLACK_SEND_MESSAGE',
+        ]);
+        expect(Object.keys(parsed.tool_schemas.primary)).toEqual([
+          'GMAIL_SEND_EMAIL',
+          'SLACK_SEND_MESSAGE',
+        ]);
+      })
+    );
+
     it.effect('returns JSON payload by default', () =>
       Effect.gen(function* () {
         yield* cli(['search', 'send']);
@@ -295,6 +313,16 @@ describe('CLI: composio search', () => {
   layer(TestLive(testLiveOptions))(
     '[Given] search --human [Then] it stays human-readable and omits raw JSON',
     it => {
+      it.effect('caches the first match of each query with --limit 1', () =>
+        Effect.gen(function* () {
+          yield* cli(['search', 'send', 'issue', '--human', '--limit', '1']);
+
+          expect(yield* getCachedToolInputDefinition('GMAIL_SEND_EMAIL')).not.toBeNull();
+          expect(yield* getCachedToolInputDefinition('GITHUB_CREATE_ISSUE')).not.toBeNull();
+          expect(yield* getCachedToolInputDefinition('SLACK_SEND_MESSAGE')).toBeNull();
+        })
+      );
+
       it.effect('does not print raw JSON in human mode', () =>
         Effect.gen(function* () {
           yield* cli(['search', 'send', '--human']);
